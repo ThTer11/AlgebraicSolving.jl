@@ -85,6 +85,32 @@ end
 # Define a constant for an empty diagram
 const EMPTY_DIAGRAM = Diagram(-1, Tuple{Int,Diagram}[])
 
+# Indexed monomial divisibility diagram. The node ID is used for interning
+# and memoization. Only leaves carry a positive winner ID.
+struct IndexedDiagram
+    id::Int
+    edges::Vector{Tuple{Exp, IndexedDiagram}}
+    winner_id::Int
+end
+
+const IndexedEdge = Tuple{Exp, IndexedDiagram}
+const EMPTY_INDEXED_DIAGRAM = IndexedDiagram(-1, IndexedEdge[], 0)
+
+mutable struct IndexedHashState
+    hashtable::Dict{Tuple{Vector{IndexedEdge}, Int}, IndexedDiagram}
+    insertion_memo::Dict{Tuple{IndexedDiagram, Int}, IndexedDiagram}
+    counter::Int
+end
+
+struct CanonicalMDDState
+    # One root and interning table per signature index.
+    roots::Vector{IndexedDiagram}
+    hashstates::Vector{IndexedHashState}
+    # Stable ID at each basis slot, and current slot of each stable ID.
+    basis_ids::Vector{Int}
+    slot_of_id::Vector{Int}
+end
+
 mutable struct Basis{N}
     sigs::Vector{Sig{N}}
     sigmasks::Vector{MaskSig}
@@ -104,6 +130,7 @@ mutable struct Basis{N}
     lm_diagram::Diagram
     koszul_diagram::Diagram
     hashstate::HashState
+    canonical_mdd::Union{Nothing, CanonicalMDDState}
 
     monomials::Vector{Vector{MonIdx}}
     coefficients::Vector{Vector{Coeff}}

@@ -3,7 +3,8 @@
 # initialization and memory management
 
 function new_basis(basis_size, syz_size,
-                   input_length, ::Val{N}) where N
+                   input_length, ::Val{N};
+                   use_canonical_mdd::Bool=false, mod_ord::Symbol=:POT) where N
 
     sigs = Vector{Sig{N}}(undef, basis_size)
     sigmasks = Vector{MaskSig}(undef, basis_size)
@@ -13,6 +14,16 @@ function new_basis(basis_size, syz_size,
     koszul_diagram = EMPTY_DIAGRAM
     lm_diagram = EMPTY_DIAGRAM
     hashstate = new_hashstate()
+    canonical_mdd = if use_canonical_mdd && mod_ord == :POT
+        CanonicalMDDState(
+            fill(EMPTY_INDEXED_DIAGRAM, input_length),
+            [new_indexed_hashstate() for _ in 1:input_length],
+            zeros(Int, basis_size),
+            Int[],
+        )
+    else
+        nothing
+    end
     monomials = Vector{Vector{MonIdx}}(undef, basis_size)
     coeffs = Vector{Vector{Coeff}}(undef, basis_size)
     is_red = Vector{Bool}(undef, basis_size)
@@ -22,6 +33,7 @@ function new_basis(basis_size, syz_size,
     syz_masks = Vector{MaskSig}(undef, syz_size)
     basis = Basis(sigs, sigmasks, sigratios, rewrite_nodes,
                   lm_masks, lm_diagram, koszul_diagram, hashstate,
+                  canonical_mdd,
                   monomials, coeffs, is_red,
                   mod_rep_known, mod_reps,
                   syz_sigs, syz_masks, Exp[],
@@ -337,6 +349,16 @@ end
         return true
     end
     return lt_drl(rat1, rat2)
+end
+
+@inline function better_sigratio(basis::Basis, slot_of_id::Vector{Int}, new_id::Int, old_id::Int)
+    new_ratio = basis.sigratios[slot_of_id[new_id]]
+    old_ratio = basis.sigratios[slot_of_id[old_id]]
+
+    if new_ratio == old_ratio
+        return new_id > old_id
+    end
+    return lt_drl(new_ratio, old_ratio)
 end
 
 function add_unit_pair!(basis::Basis{N},

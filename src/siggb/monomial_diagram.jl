@@ -110,6 +110,7 @@ function insertion_aux(diagram::Diagram, m::Monomial, i::Int, memo::Dict{Tuple{D
     new_diagram = Edge[]
     is_sub_diagram = false
     last_sub_diagram = EMPTY_DIAGRAM
+    skip = false
     for edge in diagram.edges
         if edge[1] < m.exps[i]
             push!(new_diagram, edge)
@@ -119,11 +120,19 @@ function insertion_aux(diagram::Diagram, m::Monomial, i::Int, memo::Dict{Tuple{D
                 is_sub_diagram = true
             end
             if edge[1] > m.exps[i] && !is_sub_diagram
-                push!(new_diagram, (m.exps[i], insertion_aux(last_sub_diagram, m, i, memo, hashstate)))
+                child = insertion_aux(last_sub_diagram, m, i, memo, hashstate)
+                push!(new_diagram, (m.exps[i], child))
                 is_sub_diagram = true
+                skip = child == last_sub_diagram
             end
 
-            push!(new_diagram, (edge[1], insertion_aux(edge[2], m, i, memo, hashstate)))
+            if skip
+                push!(new_diagram, edge)
+            else
+                child = insertion_aux(edge[2], m, i, memo, hashstate)
+                push!(new_diagram, (edge[1], child))
+                skip = child == edge[2]
+            end
         end
     end
 
@@ -177,9 +186,9 @@ function number_of_distinct_nodes(diagram::Diagram, mem::Dict{Diagram, Diagram} 
 end
 
 # Function that determines the largest s such that s <= exp, returns -1 otherwise
-function find_nearest_index(sub_diagram::Vector{Tuple{Exp, Diagram}}, exp::Exp)
+function find_nearest_index(sub_diagram::Vector{Tuple{Exp, D}},exp::Exp) where {D<:Union{Diagram, IndexedDiagram}}
     j = -1
-    for k in 1:length(sub_diagram)
+    @inbounds for k in 1:length(sub_diagram)
         if sub_diagram[k][1] > exp
             return j
         end
