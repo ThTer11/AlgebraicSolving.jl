@@ -12,7 +12,6 @@ function select_normal!(pairset::Pairset{N},
     min_pair_ind = 0
     deg = Exp(-1) 
     sigind = zero(SigIndex)
-    dont_sel = Int[]
     for i in 1:pairset.load
         pe = pairset.elems[i]
         if deg == -1 && iszero(sigind)
@@ -32,15 +31,8 @@ function select_normal!(pairset::Pairset{N},
     reinitialize_matrix!(matrix, npairs)
     skip = falses(npairs)
 
-    l = 1
-    dl = length(dont_sel)
     @inbounds for i in 1:npairs
         if skip[i]
-            continue
-        end
-
-        if l <= dl && i == dont_sel[l]
-            l += 1
             continue
         end
 
@@ -164,16 +156,11 @@ function select_normal!(pairset::Pairset{N},
         @info "$(added_to_matrix) non-rewriteable critical signatures added to matrix"
     end
 
-    # remove selected pairs from pairset
-    l = 1
-    @inbounds for i in 1:(pairset.load-npairs+dl)
-        if l <= dl && i == dont_sel[j]
-            l += 1
-            continue
-        end
-        pairset.elems[i] = pairset.elems[i+npairs-l+1]
-    end
+    # The selected pairs form a prefix of the sorted pairset.
     pairset.load -= npairs
+    @inbounds for i in 1:pairset.load
+        pairset.elems[i] = pairset.elems[i+npairs]
+    end
     return deg, sigind
 end
 

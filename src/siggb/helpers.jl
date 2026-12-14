@@ -4,22 +4,29 @@
 
 function new_basis(basis_size, syz_size,
                    input_length, ::Val{N};
-                   use_canonical_mdd::Bool=false, mod_ord::Symbol=:POT) where N
+                   use_canonical_mdd::Bool=false, mod_ord::Symbol=:POT,
+                   collect_canonical_stats::Bool=false) where N
 
     sigs = Vector{Sig{N}}(undef, basis_size)
     sigmasks = Vector{MaskSig}(undef, basis_size)
     sigratios = Vector{Monomial{N}}(undef, basis_size)
-    rewrite_nodes = Vector{Vector{Int}}(undef, basis_size+1)
+    # Only DPOT searches this rewrite tree.
+    rewrite_nodes = Vector{Vector{Int}}(undef, mod_ord == :DPOT ? basis_size+1 : 0)
+    if !isempty(rewrite_nodes)
+        rewrite_nodes[1] = [-1, -1]
+    end
     lm_masks = Vector{DivMask}(undef, basis_size)
     koszul_diagram = EMPTY_DIAGRAM
     lm_diagram = EMPTY_DIAGRAM
     hashstate = new_hashstate()
     canonical_mdd = if use_canonical_mdd && mod_ord == :POT
+        stats = collect_canonical_stats ? CanonicalMDDStats(0, 0, 0, 0) : nothing
         CanonicalMDDState(
             fill(EMPTY_INDEXED_DIAGRAM, input_length),
-            [new_indexed_hashstate() for _ in 1:input_length],
+            Union{Nothing, IndexedHashState}[new_indexed_hashstate() for _ in 1:input_length],
             zeros(Int, basis_size),
             Int[],
+            stats,
         )
     else
         nothing
@@ -42,9 +49,6 @@ function new_basis(basis_size, syz_size,
                   input_length + 1, 0,
                   init_syz_size)
 
-    # root node
-    basis.rewrite_nodes[1] = [-1, -1]
-
     return basis
 end
 
@@ -62,16 +66,18 @@ function make_room_new_input_el!(basis::Basis,
         basis.basis_offset += shift
         basis.basis_load += shift
         resize_basis!(basis)
+        canonical = basis.canonical_mdd
 
         if tr.load + shift >= tr.size
             tr.size *= 2
             resize!(tr.basis_ind_to_mat, tr.size)
         end
 
-        # adjusts rewrite nodes at the start
-        for i in 1:basis.input_load
-            if basis.rewrite_nodes[i+1][1] >= 0
-                basis.rewrite_nodes[i+1][3] += shift
+        if !isempty(basis.rewrite_nodes)
+            for i in 1:basis.input_load
+                if basis.rewrite_nodes[i+1][1] >= 0
+                    basis.rewrite_nodes[i+1][3] += shift
+                end
             end
         end
 
@@ -85,16 +91,18 @@ function make_room_new_input_el!(basis::Basis,
             basis.is_red[i] = basis.is_red[i-shift]
             basis.mod_rep_known[i] = basis.mod_rep_known[i-shift]
             basis.mod_reps[i] = basis.mod_reps[i-shift]
+            canonical === nothing || move_canonical_id!(canonical, i-shift, i)
 
-            # adjust rewrite diagram
-            rnodes = basis.rewrite_nodes[i-shift+1]
-            if rnodes[2] >= old_offset + 1
-                rnodes[2] += shift
+            if !isempty(basis.rewrite_nodes)
+                rnodes = basis.rewrite_nodes[i-shift+1]
+                if rnodes[2] >= old_offset + 1
+                    rnodes[2] += shift
+                end
+                for j in 3:3+rnodes[1]
+                    rnodes[j] += shift
+                end
+                basis.rewrite_nodes[i+1] = rnodes
             end
-            for j in 3:3+rnodes[1]
-                rnodes[j] += shift
-            end
-            basis.rewrite_nodes[i+1] = rnodes
         end
 
         # adjust tracer
@@ -131,6 +139,7 @@ function garbage_collect!(basis::Basis{N},
 
     isempty(del_indices) && return
 
+    canonical = basis.canonical_mdd
     to_del_ps = Int[]
     @inbounds for i in 1:pairset.load
         p = pairset.elems[i]
@@ -170,6 +179,12 @@ function garbage_collect!(basis::Basis{N},
     j = 1
     @inbounds for i in basis.basis_offset:basis.basis_load
         if j <= length(del_indices) && i == del_indices[j]
+            if canonical !== nothing
+                invalidate_canonical_mdd!(canonical, index(basis.sigs[i]))
+                id = canonical.basis_ids[i]
+                canonical.slot_of_id[id] = 0
+                canonical.basis_ids[i] = 0
+            end
             j += 1
             continue
         end
@@ -183,6 +198,9 @@ function garbage_collect!(basis::Basis{N},
         basis.is_red[i-shift] = basis.is_red[i]
         basis.mod_rep_known[i-shift] = basis.mod_rep_known[i]
         basis.mod_reps[i-shift] = basis.mod_reps[i]
+        if canonical !== nothing && shift != 0
+            move_canonical_id!(canonical, i, i-shift)
+        end
 
         # adjust tracer
         if typeof(tr) == SigTracer
@@ -206,6 +224,8 @@ function garbage_collect!(basis::Basis{N},
             end
         end
     end
+
+    return nothing
 end
 
 function resize_basis!(basis::Basis)
@@ -214,13 +234,19 @@ function resize_basis!(basis::Basis)
         resize!(basis.sigs, basis.basis_size)
         resize!(basis.sigmasks, basis.basis_size)
         resize!(basis.sigratios, basis.basis_size)
-        resize!(basis.rewrite_nodes, basis.basis_size+1)
+        isempty(basis.rewrite_nodes) || resize!(basis.rewrite_nodes, basis.basis_size+1)
         resize!(basis.lm_masks, basis.basis_size)
         resize!(basis.monomials, basis.basis_size)
         resize!(basis.coefficients, basis.basis_size)
         resize!(basis.is_red, basis.basis_size)
         resize!(basis.mod_rep_known, basis.basis_size)
         resize!(basis.mod_reps, basis.basis_size)
+        canonical = basis.canonical_mdd
+        if canonical !== nothing
+            first_new_slot = length(canonical.basis_ids) + 1
+            resize!(canonical.basis_ids, basis.basis_size)
+            fill!(view(canonical.basis_ids, first_new_slot:basis.basis_size), 0)
+        end
     end
 end
 
@@ -351,14 +377,70 @@ end
     return lt_drl(rat1, rat2)
 end
 
-@inline function better_sigratio(basis::Basis, slot_of_id::Vector{Int}, new_id::Int, old_id::Int)
-    new_ratio = basis.sigratios[slot_of_id[new_id]]
-    old_ratio = basis.sigratios[slot_of_id[old_id]]
-
-    if new_ratio == old_ratio
-        return new_id > old_id
+@inline function sigratio_comparator(basis::Basis, canonical::CanonicalMDDState, slot::Int)
+    # Every terminal reached by this insertion faces the same candidate.
+    new_ratio = basis.sigratios[slot]
+    return function better(new_id, old_id)
+        old_ratio = basis.sigratios[canonical.slot_of_id[old_id]]
+        return new_ratio == old_ratio ? new_id > old_id : lt_drl(new_ratio, old_ratio)
     end
-    return lt_drl(new_ratio, old_ratio)
+end
+
+@inline function move_canonical_id!(canonical::CanonicalMDDState, from::Int, to::Int)
+    id = canonical.basis_ids[from]
+    canonical.basis_ids[to] = id
+    canonical.slot_of_id[id] = to
+    canonical.basis_ids[from] = 0
+    return nothing
+end
+
+function register_canonical_candidate!(basis::Basis, canonical::CanonicalMDDState, slot::Int)
+    sig = basis.sigs[slot]
+    i = Int(index(sig))
+    while length(canonical.roots) < i
+        push!(canonical.roots, EMPTY_INDEXED_DIAGRAM)
+        push!(canonical.hashstates, new_indexed_hashstate())
+    end
+
+    id = length(canonical.slot_of_id) + 1
+    canonical.basis_ids[slot] = id
+    push!(canonical.slot_of_id, slot)
+
+    # A pending rebuild will include this candidate with its new ID.
+    canonical.hashstates[i] === nothing && return nothing
+    better = sigratio_comparator(basis, canonical, slot)
+    insert_canonical_mdd!(canonical, i, monomial(sig), id, better)
+    return nothing
+end
+
+function invalidate_canonical_mdd!(canonical::CanonicalMDDState, i::SigIndex)
+    canonical.roots[i] = EMPTY_INDEXED_DIAGRAM
+    canonical.hashstates[i] = nothing
+    return nothing
+end
+
+function rebuild_canonical_mdd!(basis::Basis, canonical::CanonicalMDDState, i::Int)
+    stats = canonical.stats
+    started = stats === nothing ? UInt64(0) : time_ns()
+    root = EMPTY_INDEXED_DIAGRAM
+    state = new_indexed_hashstate()
+
+    for slots in (1:basis.input_load, basis.basis_offset:basis.basis_load)
+        for slot in slots
+            basis.is_red[slot] && continue
+            sig = basis.sigs[slot]
+            index(sig) == i || continue
+            id = canonical.basis_ids[slot]
+            better = sigratio_comparator(basis, canonical, slot)
+            root = insertion_best(root, monomial(sig), state, id, better, stats;
+                                  measure_construction=false)
+        end
+    end
+
+    canonical.roots[i] = root
+    canonical.hashstates[i] = state
+    stats !== nothing && (stats.construction_ns += time_ns() - started)
+    return nothing
 end
 
 function add_unit_pair!(basis::Basis{N},

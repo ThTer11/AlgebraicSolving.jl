@@ -100,15 +100,25 @@ mutable struct IndexedHashState
     hashtable::Dict{Tuple{Vector{IndexedEdge}, Int}, IndexedDiagram}
     insertion_memo::Dict{Tuple{IndexedDiagram, Int}, IndexedDiagram}
     counter::Int
+    insertions::Int
+    last_compact_size::Int
+end
+
+mutable struct CanonicalMDDStats
+    construction_ns::UInt64
+    compaction_ns::UInt64
+    queries::Int
+    query_ns::UInt64
 end
 
 struct CanonicalMDDState
     # One root and interning table per signature index.
     roots::Vector{IndexedDiagram}
-    hashstates::Vector{IndexedHashState}
-    # Stable ID at each basis slot, and current slot of each stable ID.
+    # nothing means the index was invalidated and must be rebuilt on demand.
+    hashstates::Vector{Union{Nothing, IndexedHashState}}
     basis_ids::Vector{Int}
     slot_of_id::Vector{Int}
+    stats::Union{Nothing, CanonicalMDDStats}
 end
 
 mutable struct Basis{N}

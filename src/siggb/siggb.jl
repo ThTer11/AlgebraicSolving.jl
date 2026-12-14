@@ -21,13 +21,15 @@ include("interfaces.jl")
 include("helpers.jl")
 include("monomial_diagram.jl")
 include("indexed_monomial_diagram.jl")
+include("canonical_mdd_stats.jl")
 include("multimodular.jl")
 
 
 #---------------- user functions --------------------#
 
 @doc Markdown.doc"""
-    sig_groebner_basis(sys::Vector{T}; info_level::Int=0, degbound::Int=0, mod_ord::Symbol=:POT) where {T <: MPolyRingElem}
+    sig_groebner_basis(sys::Vector{T}; info_level=0, degbound=0, mod_ord=:POT,
+                       use_canonical_mdd=false, collect_canonical_stats=false) where {T <: MPolyRingElem}
 
 Compute a Signature Gröbner basis of the sequence `sys` w.r.t. to the
 degree reverse lexicographical monomial ordering and the module order
@@ -43,7 +45,9 @@ signature and the second the underlying polynomial.
 - `sys::Vector{T} where T <: MpolyElem`: input generators.
 - `info_level::Int=0`: info level printout: off (`0`, default), computational details (`1`)
 - `degbound::Int=0`: Compute a full Gröbner basis if `0` otherwise only up to degree `degbound`.
-- `mod_ord::Symbol=:DPOT`: The module monomial order underlying the computation, either `:POT` (position-over-term, default) or `:DPOT` (degree-position-over-term) .
+- `mod_ord::Symbol=:POT`: The module monomial order, either `:POT` (position-over-term, default) or `:DPOT` (degree-position-over-term).
+- `use_canonical_mdd::Bool=false`: Use the indexed MDD instead of the canonical rewriter scan in POT. Ignored in DPOT.
+- `collect_canonical_stats::Bool=false`: Time and report the indexed canonical rewriter when enabled and `info_level > 0`. Includes per-query timing.
 
 # Example
 ```jldoctest
@@ -74,13 +78,19 @@ julia> sig_groebner_basis(Fhom, mod_ord = :DPOT)
 ```
 """
 function sig_groebner_basis(sys::Vector{T}; info_level::Int=0,
-                            degbound::Int=0, mod_ord::Symbol=:POT) where {T <: MPolyRingElem}
+                            degbound::Int=0, mod_ord::Symbol=:POT,
+                            use_canonical_mdd::Bool=false,
+                            collect_canonical_stats::Bool=false) where {T <: MPolyRingElem}
 
     # data structure setup/conversion
     sys_mons, sys_coeffs, basis_ht, char, shift = input_setup(sys, mod_ord)
 
     # fill basis, pairset, tags
-    basis, pairset, tags, ind_order, tr = fill_structs!(sys_mons, sys_coeffs, basis_ht)
+    basis, pairset, tags, ind_order, tr = fill_structs!(
+        sys_mons, sys_coeffs, basis_ht;
+        use_canonical_mdd=use_canonical_mdd, mod_ord=mod_ord,
+        collect_canonical_stats=(collect_canonical_stats && info_level > 0),
+    )
 
     sysl = length(sys)
     # compute divmasks
@@ -100,6 +110,8 @@ function sig_groebner_basis(sys::Vector{T}; info_level::Int=0,
         @info "Size of the mdd: $(number_of_distinct_nodes(basis.lm_diagram))"
         @info "Number of insertions: $(basis.hashstate.numberofinsertion)"
         @info "Number of tests: $(basis.hashstate.numberofmembershiptests)"
+        canonical = basis.canonical_mdd
+        canonical === nothing || log_canonical_mdd_summary(canonical)
     end
 
     # output
@@ -252,7 +264,7 @@ function _sig_decomp(sys_mons::Vector{Vector{MonIdx}},
     sysl = length(sys_mons)
     basis, pairset, tags, ind_order, tr = fill_structs!(sys_mons, sys_coeffs,
                                                         basis_ht, def_tg=:split,
-                                                        trace=Val(true))
+                                                        trace=Val(true), mod_ord=:DPOT)
 
     # compute divmasks
     fill_divmask!(basis_ht)
@@ -487,7 +499,7 @@ function split!(basis::Basis{N},
         sys2_coeffs = copy(basis.coefficients[sorted_inds])
         basis2, ps2, tags2, ind_ord2, tr2 = fill_structs!(sys2_mons, sys2_coeffs,
                                                           basis_ht, def_tg=:split,
-                                                          trace=Val(true))
+                                                          trace=Val(true), mod_ord=:DPOT)
 
         # hull component
         zd_deg = basis_ht.exponents[first(cofac_mons_hsh)].deg

@@ -1,7 +1,39 @@
 Base.hash(diagram::IndexedDiagram, h::UInt) = hash(diagram.id, h)
 
+const INDEXED_COMPACT_EVERY = 64
+const INDEXED_COMPACT_MIN_NODES = 1_000
+
 function new_indexed_hashstate()
-    return IndexedHashState(Dict{Tuple{Vector{IndexedEdge}, Int}, IndexedDiagram}(), Dict{Tuple{IndexedDiagram, Int}, IndexedDiagram}(), 0,)
+    return IndexedHashState(
+        Dict{Tuple{Vector{IndexedEdge}, Int}, IndexedDiagram}(),
+        Dict{Tuple{IndexedDiagram, Int}, IndexedDiagram}(),
+        0, 0, 0,
+    )
+end
+
+# Keep only nodes reachable from the current root of this state.
+function compact_indexed_hashstate!(root::IndexedDiagram, state::IndexedHashState)
+    hashtable = empty(state.hashtable)
+    stack = IndexedDiagram[]
+    if root !== EMPTY_INDEXED_DIAGRAM
+        push!(stack, root)
+    end
+
+    while !isempty(stack)
+        node = pop!(stack)
+        key = (node.edges, node.winner_id)
+        haskey(hashtable, key) && continue
+        hashtable[key] = node
+
+        for (_, child) in node.edges
+            child !== EMPTY_INDEXED_DIAGRAM && push!(stack, child)
+        end
+    end
+
+    empty!(state.insertion_memo)
+    state.hashtable = hashtable
+    state.last_compact_size = length(hashtable)
+    return nothing
 end
 
 
@@ -95,11 +127,27 @@ function insertion_best_aux(diagram::IndexedDiagram, m::Monomial, i::Int, state:
 end
 
 
-# Insert a monomial into the indexed diagram.
-function insertion_best(diagram::IndexedDiagram, m::Monomial, state::IndexedHashState, winner_id::Int, better)
+# Each state has one current root.
+function insertion_best(diagram::IndexedDiagram, m::Monomial, state::IndexedHashState,
+                        winner_id::Int, better, stats::Union{Nothing, CanonicalMDDStats}=nothing;
+                        measure_construction::Bool=true)
+    time_construction = stats !== nothing && measure_construction
+    started = time_construction ? time_ns() : UInt64(0)
     empty!(state.insertion_memo)
     terminal = make_indexed_diagram(IndexedEdge[], state, winner_id)
-    return insertion_best_aux(diagram, m, length(m.exps) + 1, state, terminal, better)
+    root = insertion_best_aux(diagram, m, length(m.exps) + 1, state, terminal, better)
+
+    state.insertions += 1
+    if state.insertions % INDEXED_COMPACT_EVERY == 0
+        n = length(state.hashtable)
+        if n > INDEXED_COMPACT_MIN_NODES && n >= 2 * state.last_compact_size
+            compact_started = stats === nothing ? UInt64(0) : time_ns()
+            compact_indexed_hashstate!(root, state)
+            stats !== nothing && (stats.compaction_ns += time_ns() - compact_started)
+        end
+    end
+    time_construction && (stats.construction_ns += time_ns() - started)
+    return root
 end
 
 

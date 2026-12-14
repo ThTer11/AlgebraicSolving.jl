@@ -101,21 +101,25 @@ function add_basis_elem!(basis::Basis{N},
 
     basis.is_red[l] = false
 
-    diagram_data = basis.rewrite_nodes[parent_ind+1]
-    insind = 3 
-    @inbounds for j in insind:insind+diagram_data[1]
-        child_ind = diagram_data[j]
-        rat = basis.sigratios[child_ind-1]
-        if lt_drl(new_sig_ratio, rat)
-            break
+    if mod_ord == :DPOT
+        diagram_data = basis.rewrite_nodes[parent_ind+1]
+        insind = 3
+        @inbounds for j in insind:insind+diagram_data[1]
+            child_ind = diagram_data[j]
+            rat = basis.sigratios[child_ind-1]
+            if lt_drl(new_sig_ratio, rat)
+                break
+            end
+            insind += 1
         end
-        insind += 1
+        insert!(diagram_data, insind, l+1)
+        diagram_data[1] += 1
+        basis.rewrite_nodes[l+1] = [-1, parent_ind+1]
     end
-    insert!(diagram_data, insind, l+1)
-    diagram_data[1] += 1
-
-    basis.rewrite_nodes[l+1] = [-1, parent_ind+1]
     basis.basis_load = l
+
+    canonical = basis.canonical_mdd
+    canonical === nothing || register_canonical_candidate!(basis, canonical, l)
 
     # update tracer info
     store_basis_elem!(tr, new_sig, l, basis.basis_size)
@@ -342,4 +346,10 @@ function minimize!(basis::Basis{N},
 
     sort!(to_del)
     @info "$(el_killed) elements killed"
+    canonical = basis.canonical_mdd
+    if canonical !== nothing
+        for slot in to_del
+            invalidate_canonical_mdd!(canonical, index(basis.sigs[slot]))
+        end
+    end
 end

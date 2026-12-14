@@ -64,10 +64,15 @@ function fill_structs!(sys_mons::Vector{Vector{MonIdx}},
                        basis_ht::MonomialHashtable{N};
                        sysl::Int=length(sys_mons),
                        def_tg::Symbol=:seq,
-                       trace::Val{Bl}=Val(false)) where {N, Bl}
+                       trace::Val{Bl}=Val(false),
+                       use_canonical_mdd::Bool=false,
+                       mod_ord::Symbol=:POT,
+                       collect_canonical_stats::Bool=false) where {N, Bl}
 
     # initialize basis
-    basis = new_basis(init_basis_size, init_syz_size, sysl, Val(N))
+    basis = new_basis(init_basis_size, init_syz_size, sysl, Val(N);
+                      use_canonical_mdd=use_canonical_mdd, mod_ord=mod_ord,
+                      collect_canonical_stats=collect_canonical_stats)
     pairset = init_pairset(Val(N))
     tags = Tags()
     ind_order = IndOrder(SigIndex[],
@@ -147,7 +152,6 @@ function add_input_element!(basis::Basis{N},
         basis.sigs[l] = sig
         basis.sigmasks[l] = (SigIndex(l), zero(DivMask))
         basis.sigratios[l] = lm
-        basis.rewrite_nodes[l+1] = [-1, 1]
         basis.monomials[l] = mons
         basis.coefficients[l] = coeffs
         basis.is_red[l] = false
@@ -159,9 +163,14 @@ function add_input_element!(basis::Basis{N},
             resize!(basis.mod_reps[i], l)
         end
 
-        # add child to rewrite root
-        push!(basis.rewrite_nodes[1], l+1)
-        basis.rewrite_nodes[1][1] += 1
+        if !isempty(basis.rewrite_nodes)
+            basis.rewrite_nodes[l+1] = [-1, 1]
+            push!(basis.rewrite_nodes[1], l+1)
+            basis.rewrite_nodes[1][1] += 1
+        end
+
+        canonical = basis.canonical_mdd
+        canonical === nothing || register_canonical_candidate!(basis, canonical, l)
 
         return index(sig)
     end

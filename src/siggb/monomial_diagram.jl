@@ -48,11 +48,8 @@ function make_diagram(children::Vector{Edge}, hashstate::HashState)
     end
 
     truncate!(children, i)
-    key = get(hashstate.hashtable, children, EMPTY_DIAGRAM)
-
-    if key != EMPTY_DIAGRAM
-        return hashstate.hashtable[children]
-    end
+    existing = get(hashstate.hashtable, children, EMPTY_DIAGRAM)
+    existing != EMPTY_DIAGRAM && return existing
 
     diagram = Diagram(hashstate.counter, children)
     hashstate.hashtable[children] = diagram

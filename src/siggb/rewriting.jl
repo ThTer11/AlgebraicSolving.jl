@@ -114,9 +114,13 @@ function find_canonical_rewriter_diagram(basis::Basis,
     return node_ind - 1
 end
 
-function find_canonical_rewriter_rat(basis::Basis,
-                                     sig::Sig,
-                                     sigmask::DivMask)
+@inline function find_canonical_rewriter_rat(basis::Basis, sig::Sig, sigmask::DivMask)
+    canonical = basis.canonical_mdd
+    canonical === nothing && return find_canonical_rewriter_rat_scan(basis, sig, sigmask)
+    return query_canonical_mdd(basis, canonical, Int(index(sig)), monomial(sig))
+end
+
+function find_canonical_rewriter_rat_scan(basis::Basis, sig::Sig, sigmask::DivMask)
 
     cand = zero(Int)
     for i in 1:basis.basis_load
