@@ -98,7 +98,6 @@ const EMPTY_INDEXED_DIAGRAM = IndexedDiagram(-1, IndexedEdge[], 0)
 
 mutable struct IndexedHashState
     hashtable::Dict{Tuple{Vector{IndexedEdge}, Int}, IndexedDiagram}
-    insertion_memo::Dict{Tuple{IndexedDiagram, Int}, IndexedDiagram}
     counter::Int
     insertions::Int
     last_compact_size::Int
@@ -116,6 +115,7 @@ struct CanonicalMDDState
     roots::Vector{IndexedDiagram}
     # nothing means the index was invalidated and must be rebuilt on demand.
     hashstates::Vector{Union{Nothing, IndexedHashState}}
+    insertion_memo::Dict{Int, IndexedDiagram}
     basis_ids::Vector{Int}
     slot_of_id::Vector{Int}
     stats::Union{Nothing, CanonicalMDDStats}

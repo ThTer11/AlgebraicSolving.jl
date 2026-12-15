@@ -1,6 +1,6 @@
 # Count retained canonical storage, including the interning tables and ID maps.
 function canonical_mdd_bytes(canonical::CanonicalMDDState)
-    return Base.summarysize((canonical.roots, canonical.hashstates,
+    return Base.summarysize((canonical.roots, canonical.hashstates, canonical.insertion_memo,
                              canonical.basis_ids, canonical.slot_of_id))
 end
 
@@ -26,34 +26,6 @@ function canonical_mdd_nodes(canonical::CanonicalMDDState)
     return total
 end
 
-
-function insert_canonical_mdd!(canonical::CanonicalMDDState, index::Int,
-                               m::Monomial, winner_id::Int, better)
-    state = canonical.hashstates[index]
-    root = insertion_best(canonical.roots[index], m, state, winner_id, better, canonical.stats)
-    canonical.roots[index] = root
-    return root
-end
-
-function canonical_mdd_lookup(canonical::CanonicalMDDState, index::Int, m::Monomial)
-    1 <= index <= length(canonical.roots) || return 0
-    id = is_in_indexed_mdd(m, canonical.roots[index])
-    return iszero(id) ? 0 : canonical.slot_of_id[id]
-end
-
-function query_canonical_mdd(basis::Basis, canonical::CanonicalMDDState, index::Int, m::Monomial)
-    # Charge a deferred rebuild to construction, never to the query timer.
-    if 1 <= index <= length(canonical.hashstates) && canonical.hashstates[index] === nothing
-        rebuild_canonical_mdd!(basis, canonical, index)
-    end
-    stats = canonical.stats
-    stats === nothing && return canonical_mdd_lookup(canonical, index, m)
-    started = time_ns()
-    slot = canonical_mdd_lookup(canonical, index, m)
-    stats.query_ns += time_ns() - started
-    stats.queries += 1
-    return slot
-end
 
 function log_canonical_mdd_summary(canonical::CanonicalMDDState)
     stats = canonical.stats

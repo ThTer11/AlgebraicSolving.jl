@@ -6,7 +6,6 @@ const INDEXED_COMPACT_MIN_NODES = 1_000
 function new_indexed_hashstate()
     return IndexedHashState(
         Dict{Tuple{Vector{IndexedEdge}, Int}, IndexedDiagram}(),
-        Dict{Tuple{IndexedDiagram, Int}, IndexedDiagram}(),
         0, 0, 0,
     )
 end
@@ -30,7 +29,6 @@ function compact_indexed_hashstate!(root::IndexedDiagram, state::IndexedHashStat
         end
     end
 
-    empty!(state.insertion_memo)
     state.hashtable = hashtable
     state.last_compact_size = length(hashtable)
     return nothing
@@ -70,7 +68,8 @@ function linear_indexed_diagram(m::Monomial, i::Int, state::IndexedHashState, te
 end
 
 
-function insertion_best_aux(diagram::IndexedDiagram, m::Monomial, i::Int, state::IndexedHashState, terminal::IndexedDiagram, better)
+function insertion_best_aux(diagram::IndexedDiagram, m::Monomial, i::Int, state::IndexedHashState,
+                            terminal::IndexedDiagram, better, memo::Dict{Int, IndexedDiagram})
     if diagram === EMPTY_INDEXED_DIAGRAM
         return linear_indexed_diagram(m, i, state, terminal)
     end
@@ -78,8 +77,7 @@ function insertion_best_aux(diagram::IndexedDiagram, m::Monomial, i::Int, state:
         return better(terminal.winner_id, diagram.winner_id) ? terminal : diagram
     end
 
-    key = (diagram, i)
-    cached = get(state.insertion_memo, key, EMPTY_INDEXED_DIAGRAM)
+    cached = get(memo, diagram.id, EMPTY_INDEXED_DIAGRAM)
     cached !== EMPTY_INDEXED_DIAGRAM && return cached
 
     i -= 1
@@ -101,7 +99,7 @@ function insertion_best_aux(diagram::IndexedDiagram, m::Monomial, i::Int, state:
         if label == exponent
             has_threshold = true
         elseif !has_threshold
-            child = insertion_best_aux(previous, m, i, state, terminal, better)
+            child = insertion_best_aux(previous, m, i, state, terminal, better, memo)
             push!(children, (exponent, child))
             has_threshold = true
             skip = child.id == previous.id
@@ -110,19 +108,19 @@ function insertion_best_aux(diagram::IndexedDiagram, m::Monomial, i::Int, state:
         if skip
             push!(children, edge)
         else
-            child = insertion_best_aux(old_child, m, i, state, terminal, better)
+            child = insertion_best_aux(old_child, m, i, state, terminal, better, memo)
             push!(children, (label, child))
             skip = child.id == old_child.id
         end
     end
 
     if !has_threshold
-        child = insertion_best_aux(previous, m, i, state, terminal, better)
+        child = insertion_best_aux(previous, m, i, state, terminal, better, memo)
         push!(children, (exponent, child))
     end
 
     result = make_indexed_diagram(children, state)
-    state.insertion_memo[key] = result
+    memo[diagram.id] = result
     return result
 end
 
@@ -130,12 +128,16 @@ end
 # Each state has one current root.
 function insertion_best(diagram::IndexedDiagram, m::Monomial, state::IndexedHashState,
                         winner_id::Int, better, stats::Union{Nothing, CanonicalMDDStats}=nothing;
+                        memo::Dict{Int, IndexedDiagram}=Dict{Int, IndexedDiagram}(),
                         measure_construction::Bool=true)
     time_construction = stats !== nothing && measure_construction
     started = time_construction ? time_ns() : UInt64(0)
-    empty!(state.insertion_memo)
     terminal = make_indexed_diagram(IndexedEdge[], state, winner_id)
-    root = insertion_best_aux(diagram, m, length(m.exps) + 1, state, terminal, better)
+    root = try
+        insertion_best_aux(diagram, m, length(m.exps) + 1, state, terminal, better, memo)
+    finally
+        empty!(memo)
+    end
 
     state.insertions += 1
     if state.insertions % INDEXED_COMPACT_EVERY == 0

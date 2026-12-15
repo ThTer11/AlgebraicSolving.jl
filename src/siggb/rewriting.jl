@@ -114,6 +114,25 @@ function find_canonical_rewriter_diagram(basis::Basis,
     return node_ind - 1
 end
 
+function canonical_mdd_lookup(canonical::CanonicalMDDState, index::Int, m::Monomial)
+    1 <= index <= length(canonical.roots) || return 0
+    id = is_in_indexed_mdd(m, canonical.roots[index])
+    return iszero(id) ? 0 : canonical.slot_of_id[id]
+end
+
+function query_canonical_mdd(basis::Basis, canonical::CanonicalMDDState, index::Int, m::Monomial)
+    if 1 <= index <= length(canonical.hashstates) && canonical.hashstates[index] === nothing
+        rebuild_canonical_mdd!(basis, canonical, index)
+    end
+    stats = canonical.stats
+    stats === nothing && return canonical_mdd_lookup(canonical, index, m)
+    started = time_ns()
+    slot = canonical_mdd_lookup(canonical, index, m)
+    stats.query_ns += time_ns() - started
+    stats.queries += 1
+    return slot
+end
+
 @inline function find_canonical_rewriter_rat(basis::Basis, sig::Sig, sigmask::DivMask)
     canonical = basis.canonical_mdd
     canonical === nothing && return find_canonical_rewriter_rat_scan(basis, sig, sigmask)

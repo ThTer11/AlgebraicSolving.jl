@@ -24,6 +24,7 @@ function new_basis(basis_size, syz_size,
         CanonicalMDDState(
             fill(EMPTY_INDEXED_DIAGRAM, input_length),
             Union{Nothing, IndexedHashState}[new_indexed_hashstate() for _ in 1:input_length],
+            Dict{Int, IndexedDiagram}(),
             zeros(Int, basis_size),
             Int[],
             stats,
@@ -394,6 +395,15 @@ end
     return nothing
 end
 
+function insert_canonical_mdd!(canonical::CanonicalMDDState, index::Int,
+                               m::Monomial, winner_id::Int, better)
+    state = canonical.hashstates[index]
+    root = insertion_best(canonical.roots[index], m, state, winner_id, better, canonical.stats;
+                          memo=canonical.insertion_memo)
+    canonical.roots[index] = root
+    return root
+end
+
 function register_canonical_candidate!(basis::Basis, canonical::CanonicalMDDState, slot::Int)
     sig = basis.sigs[slot]
     i = Int(index(sig))
@@ -433,7 +443,7 @@ function rebuild_canonical_mdd!(basis::Basis, canonical::CanonicalMDDState, i::I
             id = canonical.basis_ids[slot]
             better = sigratio_comparator(basis, canonical, slot)
             root = insertion_best(root, monomial(sig), state, id, better, stats;
-                                  measure_construction=false)
+                                  memo=canonical.insertion_memo, measure_construction=false)
         end
     end
 
