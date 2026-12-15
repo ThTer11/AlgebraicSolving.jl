@@ -65,7 +65,7 @@ function fill_structs!(sys_mons::Vector{Vector{MonIdx}},
                        sysl::Int=length(sys_mons),
                        def_tg::Symbol=:seq,
                        trace::Val{Bl}=Val(false),
-                       use_canonical_mdd::Bool=false,
+                       use_canonical_mdd::Union{Bool, Symbol}=false,
                        mod_ord::Symbol=:POT,
                        collect_canonical_stats::Bool=false) where {N, Bl}
 

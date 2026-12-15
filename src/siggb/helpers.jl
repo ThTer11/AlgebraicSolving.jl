@@ -4,8 +4,11 @@
 
 function new_basis(basis_size, syz_size,
                    input_length, ::Val{N};
-                   use_canonical_mdd::Bool=false, mod_ord::Symbol=:POT,
+                   use_canonical_mdd::Union{Bool, Symbol}=false, mod_ord::Symbol=:POT,
                    collect_canonical_stats::Bool=false) where N
+
+    use_canonical_mdd in (false, true, :indexed, :bst) ||
+        throw(ArgumentError("use_canonical_mdd must be false, true, :indexed or :bst"))
 
     sigs = Vector{Sig{N}}(undef, basis_size)
     sigmasks = Vector{MaskSig}(undef, basis_size)
@@ -19,16 +22,16 @@ function new_basis(basis_size, syz_size,
     koszul_diagram = EMPTY_DIAGRAM
     lm_diagram = EMPTY_DIAGRAM
     hashstate = new_hashstate()
-    canonical_mdd = if use_canonical_mdd && mod_ord == :POT
+    canonical_mdd = if use_canonical_mdd !== false && mod_ord == :POT
         stats = collect_canonical_stats ? CanonicalMDDStats(0, 0, 0, 0) : nothing
-        CanonicalMDDState(
-            fill(EMPTY_INDEXED_DIAGRAM, input_length),
-            Union{Nothing, IndexedHashState}[new_indexed_hashstate() for _ in 1:input_length],
-            Dict{Int, IndexedDiagram}(),
-            zeros(Int, basis_size),
-            Int[],
-            stats,
-        )
+        ids = zeros(Int, basis_size)
+        if use_canonical_mdd === :bst
+            trees = Union{Nothing, BSTMDD}[BSTMDD() for _ in 1:input_length]
+            BSTCanonical(trees, BSTWorkspace(), ids, Int[], stats)
+        else
+            diagrams = Union{Nothing, IndexedMDD}[IndexedMDD() for _ in 1:input_length]
+            IndexedCanonical(diagrams, Dict{Int, IndexedDiagram}(), ids, Int[], stats)
+        end
     else
         nothing
     end
@@ -395,62 +398,50 @@ end
     return nothing
 end
 
-function insert_canonical_mdd!(canonical::CanonicalMDDState, index::Int,
-                               m::Monomial, winner_id::Int, better)
-    state = canonical.hashstates[index]
-    root = insertion_best(canonical.roots[index], m, state, winner_id, better, canonical.stats;
-                          memo=canonical.insertion_memo)
-    canonical.roots[index] = root
-    return root
+function insert_canonical_mdd!(diagram::IndexedMDD, basis, canonical, slot;
+                               measure_construction=true)
+    m = monomial(basis.sigs[slot])
+    id = canonical.basis_ids[slot]
+    better = sigratio_comparator(basis, canonical, slot)
+    diagram.root = insertion_best(diagram.root, m, diagram.state, id, better, canonical.stats;
+                                  memo=canonical.workspace, measure_construction=measure_construction)
+    return nothing
 end
 
-function register_canonical_candidate!(basis::Basis, canonical::CanonicalMDDState, slot::Int)
-    sig = basis.sigs[slot]
-    i = Int(index(sig))
-    while length(canonical.roots) < i
-        push!(canonical.roots, EMPTY_INDEXED_DIAGRAM)
-        push!(canonical.hashstates, new_indexed_hashstate())
+function register_canonical_candidate!(basis::Basis, canonical::CanonicalMDDState{T}, slot::Int) where T
+    i = Int(index(basis.sigs[slot]))
+    while length(canonical.indices) < i
+        push!(canonical.indices, T())
     end
 
-    id = length(canonical.slot_of_id) + 1
-    canonical.basis_ids[slot] = id
+    canonical.basis_ids[slot] = length(canonical.slot_of_id) + 1
     push!(canonical.slot_of_id, slot)
 
     # A pending rebuild will include this candidate with its new ID.
-    canonical.hashstates[i] === nothing && return nothing
-    better = sigratio_comparator(basis, canonical, slot)
-    insert_canonical_mdd!(canonical, i, monomial(sig), id, better)
+    structure = canonical.indices[i]
+    structure === nothing || insert_canonical_mdd!(structure, basis, canonical, slot)
     return nothing
 end
 
 function invalidate_canonical_mdd!(canonical::CanonicalMDDState, i::SigIndex)
-    canonical.roots[i] = EMPTY_INDEXED_DIAGRAM
-    canonical.hashstates[i] = nothing
+    canonical.indices[i] = nothing
     return nothing
 end
 
-function rebuild_canonical_mdd!(basis::Basis, canonical::CanonicalMDDState, i::Int)
+function rebuild_canonical_mdd!(basis::Basis, canonical::CanonicalMDDState{T}, i::Int) where T
     stats = canonical.stats
     started = stats === nothing ? UInt64(0) : time_ns()
-    root = EMPTY_INDEXED_DIAGRAM
-    state = new_indexed_hashstate()
-
+    structure = T()
     for slots in (1:basis.input_load, basis.basis_offset:basis.basis_load)
         for slot in slots
             basis.is_red[slot] && continue
-            sig = basis.sigs[slot]
-            index(sig) == i || continue
-            id = canonical.basis_ids[slot]
-            better = sigratio_comparator(basis, canonical, slot)
-            root = insertion_best(root, monomial(sig), state, id, better, stats;
-                                  memo=canonical.insertion_memo, measure_construction=false)
+            index(basis.sigs[slot]) == i || continue
+            insert_canonical_mdd!(structure, basis, canonical, slot; measure_construction=false)
         end
     end
-
-    canonical.roots[i] = root
-    canonical.hashstates[i] = state
+    canonical.indices[i] = structure
     stats !== nothing && (stats.construction_ns += time_ns() - started)
-    return nothing
+    return structure
 end
 
 function add_unit_pair!(basis::Basis{N},

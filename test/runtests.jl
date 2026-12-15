@@ -5,6 +5,7 @@ using Test
 include("interfaces/nemo.jl")
 include("algorithms/groebner-bases.jl")
 include("algorithms/monomial_diagram.jl")
+include("algorithms/canonical_rewriter.jl")
 include("algorithms/normal-forms.jl")
 include("algorithms/solvers.jl")
 include("algorithms/dimension.jl")

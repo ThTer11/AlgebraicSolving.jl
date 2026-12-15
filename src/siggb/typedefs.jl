@@ -110,16 +110,43 @@ mutable struct CanonicalMDDStats
     query_ns::UInt64
 end
 
-struct CanonicalMDDState
-    # One root and interning table per signature index.
-    roots::Vector{IndexedDiagram}
-    # nothing means the index was invalidated and must be rebuilt on demand.
-    hashstates::Vector{Union{Nothing, IndexedHashState}}
-    insertion_memo::Dict{Int, IndexedDiagram}
+mutable struct IndexedMDD
+    root::IndexedDiagram
+    state::IndexedHashState
+end
+
+mutable struct BSTNode
+    id::Int
+    height::Int
+    right_diagram::Diagram
+    left::Union{Nothing, BSTNode}
+    right::Union{Nothing, BSTNode}
+end
+
+mutable struct BSTMDD
+    root::Union{Nothing, BSTNode}
+    state::HashState
+    last_compact_size::Int
+end
+
+struct BSTWorkspace
+    insertion_memo::Dict{Tuple{Diagram, Int}, Diagram}
+    pivot_memo::Dict{Tuple{Diagram, Int}, Diagram}
+    union_memo::Dict{Tuple{Int, Int}, Diagram}
+end
+
+# One structure per signature index, one workspace per calculation.
+# A missing structure is invalidated and will be rebuilt on the next query.
+struct CanonicalMDDState{T, W}
+    indices::Vector{Union{Nothing, T}}
+    workspace::W
     basis_ids::Vector{Int}
     slot_of_id::Vector{Int}
     stats::Union{Nothing, CanonicalMDDStats}
 end
+
+const IndexedCanonical = CanonicalMDDState{IndexedMDD, Dict{Int, IndexedDiagram}}
+const BSTCanonical = CanonicalMDDState{BSTMDD, BSTWorkspace}
 
 mutable struct Basis{N}
     sigs::Vector{Sig{N}}
@@ -140,7 +167,7 @@ mutable struct Basis{N}
     lm_diagram::Diagram
     koszul_diagram::Diagram
     hashstate::HashState
-    canonical_mdd::Union{Nothing, CanonicalMDDState}
+    canonical_mdd::Union{Nothing, IndexedCanonical, BSTCanonical}
 
     monomials::Vector{Vector{MonIdx}}
     coefficients::Vector{Vector{Coeff}}

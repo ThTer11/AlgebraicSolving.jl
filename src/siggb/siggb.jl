@@ -21,6 +21,7 @@ include("interfaces.jl")
 include("helpers.jl")
 include("monomial_diagram.jl")
 include("indexed_monomial_diagram.jl")
+include("bst_mdd.jl")
 include("canonical_mdd_stats.jl")
 include("multimodular.jl")
 
@@ -46,8 +47,10 @@ signature and the second the underlying polynomial.
 - `info_level::Int=0`: info level printout: off (`0`, default), computational details (`1`)
 - `degbound::Int=0`: Compute a full Gröbner basis if `0` otherwise only up to degree `degbound`.
 - `mod_ord::Symbol=:POT`: The module monomial order, either `:POT` (position-over-term, default) or `:DPOT` (degree-position-over-term).
-- `use_canonical_mdd::Bool=false`: Use the indexed MDD instead of the canonical rewriter scan in POT. Ignored in DPOT.
-- `collect_canonical_stats::Bool=false`: Time and report the indexed canonical rewriter when enabled and `info_level > 0`. Includes per-query timing.
+- `use_canonical_mdd`: In POT, select the scan (`false`, default), indexed MDD
+  (`:indexed` or `true`), or a bst with MDDs (`:bst`). Ignored in DPOT.
+- `collect_canonical_stats::Bool=false`: Report construction, compaction, queries and
+  retained storage with `info_level > 0`. Includes per-query timing.
 
 # Example
 ```jldoctest
@@ -79,7 +82,7 @@ julia> sig_groebner_basis(Fhom, mod_ord = :DPOT)
 """
 function sig_groebner_basis(sys::Vector{T}; info_level::Int=0,
                             degbound::Int=0, mod_ord::Symbol=:POT,
-                            use_canonical_mdd::Bool=false,
+                            use_canonical_mdd::Union{Bool, Symbol}=false,
                             collect_canonical_stats::Bool=false) where {T <: MPolyRingElem}
 
     # data structure setup/conversion

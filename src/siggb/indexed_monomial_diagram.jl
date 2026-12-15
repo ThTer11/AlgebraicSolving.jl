@@ -1,7 +1,9 @@
 Base.hash(diagram::IndexedDiagram, h::UInt) = hash(diagram.id, h)
 
-const INDEXED_COMPACT_EVERY = 64
-const INDEXED_COMPACT_MIN_NODES = 1_000
+const CANONICAL_COMPACT_EVERY = 64
+const CANONICAL_COMPACT_MIN_NODES = 1_000
+
+IndexedMDD() = IndexedMDD(EMPTY_INDEXED_DIAGRAM, new_indexed_hashstate())
 
 function new_indexed_hashstate()
     return IndexedHashState(
@@ -140,9 +142,9 @@ function insertion_best(diagram::IndexedDiagram, m::Monomial, state::IndexedHash
     end
 
     state.insertions += 1
-    if state.insertions % INDEXED_COMPACT_EVERY == 0
+    if state.insertions % CANONICAL_COMPACT_EVERY == 0
         n = length(state.hashtable)
-        if n > INDEXED_COMPACT_MIN_NODES && n >= 2 * state.last_compact_size
+        if n > CANONICAL_COMPACT_MIN_NODES && n >= 2 * state.last_compact_size
             compact_started = stats === nothing ? UInt64(0) : time_ns()
             compact_indexed_hashstate!(root, state)
             stats !== nothing && (stats.compaction_ns += time_ns() - compact_started)

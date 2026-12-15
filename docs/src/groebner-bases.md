@@ -76,8 +76,14 @@ for this call:
 To compute signature Gröbner bases use
 
 ```@docs
-    sig_groebner_basis(sys::Vector{T}; info_level::Int = 0, degbound::Int = 0, mod_ord::Symbol=:POT) where {T <: MPolyRingElem}
+    sig_groebner_basis(sys::Vector{T}) where {T <: MPolyRingElem}
 ```
+
+In POT, `use_canonical_mdd=false` scans the basis. Use `:indexed` (or `true`)
+for an indexed MDD, or `:bst` for a BST with one MDD per nonempty right subtree.
+Both return the same canonical rewriter. With `info_level=1, collect_canonical_stats=true`,
+`Nodes` counts reachable MDD nodes, not AVL pivots.
+Retained memory includes the tree and its hash tables.
 
 AlgebraicSolving also allows the computation of multiplication
 matrices of polynomials modulo polynomial ideals. For a polynomial

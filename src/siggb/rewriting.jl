@@ -114,22 +114,23 @@ function find_canonical_rewriter_diagram(basis::Basis,
     return node_ind - 1
 end
 
-function canonical_mdd_lookup(canonical::CanonicalMDDState, index::Int, m::Monomial)
-    1 <= index <= length(canonical.roots) || return 0
-    id = is_in_indexed_mdd(m, canonical.roots[index])
-    return iszero(id) ? 0 : canonical.slot_of_id[id]
-end
+canonical_mdd_lookup(diagram::IndexedMDD, m, basis, slots) = is_in_indexed_mdd(m, diagram.root)
 
-function query_canonical_mdd(basis::Basis, canonical::CanonicalMDDState, index::Int, m::Monomial)
-    if 1 <= index <= length(canonical.hashstates) && canonical.hashstates[index] === nothing
-        rebuild_canonical_mdd!(basis, canonical, index)
+@inline function query_canonical_mdd(basis::Basis, canonical::CanonicalMDDState, i::Int, m::Monomial)
+    1 <= i <= length(canonical.indices) || return 0
+    structure = canonical.indices[i]
+    # Charge a deferred rebuild to construction, not to the query.
+    if structure === nothing
+        structure = rebuild_canonical_mdd!(basis, canonical, i)
     end
     stats = canonical.stats
-    stats === nothing && return canonical_mdd_lookup(canonical, index, m)
-    started = time_ns()
-    slot = canonical_mdd_lookup(canonical, index, m)
-    stats.query_ns += time_ns() - started
-    stats.queries += 1
+    started = stats === nothing ? UInt64(0) : time_ns()
+    id = canonical_mdd_lookup(structure, m, basis, canonical.slot_of_id)
+    slot = iszero(id) ? 0 : canonical.slot_of_id[id]
+    if stats !== nothing
+        stats.query_ns += time_ns() - started
+        stats.queries += 1
+    end
     return slot
 end
 
