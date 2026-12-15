@@ -32,7 +32,14 @@ function truncate!(children::Vector{Edge}, i::Int)
     end
 end
 
-# Function to create a monomial divisibility diagram with hash consing
+# Keep the leftmost threshold when consecutive edges share a child.
+@inline function push_strict_edge!(edges::Vector{Edge}, edge::Edge)
+    if isempty(edges) || edges[end][2] != edge[2]
+        push!(edges, edge)
+    end
+end
+
+# Reduce a complete edge list (e.g. after a BST union).
 function make_diagram(children::Vector{Edge}, hashstate::HashState)
     i = 0
 
@@ -48,6 +55,10 @@ function make_diagram(children::Vector{Edge}, hashstate::HashState)
     end
 
     truncate!(children, i)
+    return intern_diagram(children, hashstate)
+end
+
+function intern_diagram(children::Vector{Edge}, hashstate::HashState)
     existing = get(hashstate.hashtable, children, EMPTY_DIAGRAM)
     existing != EMPTY_DIAGRAM && return existing
 
@@ -87,10 +98,18 @@ function insert(diagram::Diagram, m::Monomial, hashstate::HashState)
 end
 
 
+# An empty branch needs just one edge per remaining variable.
+function linear_diagram(m::Monomial, i::Int, hashstate::HashState, terminal::Diagram)
+    i == 1 && return terminal
+    child = linear_diagram(m, i - 1, hashstate, terminal)
+    return intern_diagram(Edge[(m.exps[i - 1], child)], hashstate)
+end
+
 # Function to insert a monomial in the diagram with memoization
 function insertion_aux(diagram::Diagram, m::Monomial, i::Int, memo::Dict{Tuple{Diagram,Int}, Diagram}, hashstate::HashState)
     if diagram == EMPTY_DIAGRAM
-        return insert_aux(make_diagram(Edge[], hashstate), m, i, hashstate)
+        terminal = intern_diagram(Edge[], hashstate)
+        return linear_diagram(m, i, hashstate, terminal)
     end
     if i == 1
          return diagram
@@ -98,9 +117,10 @@ function insertion_aux(diagram::Diagram, m::Monomial, i::Int, memo::Dict{Tuple{D
     if isempty(diagram.edges)
         return diagram
     end
-    key = get(memo, (diagram, i), EMPTY_DIAGRAM)
-    if key != EMPTY_DIAGRAM
-        return key
+    memo_key = (diagram, i)
+    cached = get(memo, memo_key, EMPTY_DIAGRAM)
+    if cached != EMPTY_DIAGRAM
+        return cached
     end
 
     i -= 1
@@ -110,7 +130,7 @@ function insertion_aux(diagram::Diagram, m::Monomial, i::Int, memo::Dict{Tuple{D
     skip = false
     for edge in diagram.edges
         if edge[1] < m.exps[i]
-            push!(new_diagram, edge)
+            push_strict_edge!(new_diagram, edge)
             last_sub_diagram = edge[2]
         else
             if edge[1] == m.exps[i]
@@ -118,27 +138,28 @@ function insertion_aux(diagram::Diagram, m::Monomial, i::Int, memo::Dict{Tuple{D
             end
             if edge[1] > m.exps[i] && !is_sub_diagram
                 child = insertion_aux(last_sub_diagram, m, i, memo, hashstate)
-                push!(new_diagram, (m.exps[i], child))
+                push_strict_edge!(new_diagram, (m.exps[i], child))
                 is_sub_diagram = true
                 skip = child == last_sub_diagram
             end
 
             if skip
-                push!(new_diagram, edge)
+                push_strict_edge!(new_diagram, edge)
             else
                 child = insertion_aux(edge[2], m, i, memo, hashstate)
-                push!(new_diagram, (edge[1], child))
+                push_strict_edge!(new_diagram, (edge[1], child))
                 skip = child == edge[2]
             end
         end
     end
 
     if !is_sub_diagram
-        push!(new_diagram, (m.exps[i], insertion_aux(last_sub_diagram, m, i, memo, hashstate)))
+        child = insertion_aux(last_sub_diagram, m, i, memo, hashstate)
+        push_strict_edge!(new_diagram, (m.exps[i], child))
     end
 
-    final_diagram = make_diagram(new_diagram, hashstate)
-    memo[(diagram, i)] = final_diagram
+    final_diagram = intern_diagram(new_diagram, hashstate)
+    memo[memo_key] = final_diagram
     return final_diagram
 end
 

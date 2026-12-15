@@ -1,3 +1,6 @@
+const BST_COMPACT_EVERY = 64
+const BST_COMPACT_MIN_NODES = 5_000
+
 # One AVL tree per signature index. Better candidates are on the right.
 # Each pivot stores only the Boolean MDD of its strict right subtree.
 BSTMDD() = BSTMDD(nothing, new_hashstate(), 0)
@@ -9,9 +12,13 @@ BSTWorkspace() = BSTWorkspace(Dict{Tuple{Diagram, Int}, Diagram}(),
 
 function canonical_mdd_lookup(tree::BSTMDD, m, basis, slots)
     node = tree.root
+    divisor_guaranteed = false
     while node !== nothing
         if node.right !== nothing && is_in_diagram(m, node.right_diagram)
+            divisor_guaranteed = true
             node = node.right
+        elseif divisor_guaranteed && node.left === nothing
+            return node.id
         elseif divides(pivot_monomial(basis, slots, node.id), m)
             return node.id
         else
@@ -201,9 +208,9 @@ function insert_canonical_mdd!(tree::BSTMDD, basis, canonical, slot;
 
     state = tree.state
     state.numberofinsertion += 1
-    if state.numberofinsertion % CANONICAL_COMPACT_EVERY == 0
+    if state.numberofinsertion % BST_COMPACT_EVERY == 0
         n = length(state.hashtable)
-        if n > CANONICAL_COMPACT_MIN_NODES && n >= 2 * tree.last_compact_size
+        if n > BST_COMPACT_MIN_NODES && n >= 2 * tree.last_compact_size
             compact_started = stats === nothing ? UInt64(0) : time_ns()
             compact_bst!(tree)
             stats !== nothing && (stats.compaction_ns += time_ns() - compact_started)
